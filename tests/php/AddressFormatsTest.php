@@ -210,10 +210,12 @@ class AddressFormatsTest extends SapphireTest
         $this->assertSame('PostalCode', $fields->dataFieldByName('PostalCode')->getAttribute('data-addressformat-field'));
 
         // The per-country row layout the switcher applies (the checkout component flattens server composites, so this
-        // is driven client-side from rulesForJs): NL pairs street+house and postcode+city, with narrow members flagged.
+        // is driven client-side from rulesForJs): NL pairs postcode+house number and street+city; DE keeps a narrow
+        // house number beside the street.
         $rules = AddressFormatRegistry::singleton()->rulesForJs();
-        $this->assertSame([['Address', 'HouseNumber'], ['PostalCode', 'City']], $rules['NL']['groups']);
-        $this->assertSame(['HouseNumber', 'PostalCode'], $rules['NL']['narrow']);
+        $this->assertSame([['PostalCode', 'HouseNumber'], ['Address', 'City']], $rules['NL']['groups']);
+        $this->assertSame([], $rules['NL']['narrow']);
+        $this->assertSame(['HouseNumber'], $rules['DE']['narrow']);
 
         // Non-configured countries get no row grouping (US unaffected).
         $this->assertSame([], $rules['US']['groups']);

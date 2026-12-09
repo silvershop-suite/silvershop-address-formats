@@ -55,7 +55,7 @@ class LabelLanguageTest extends SapphireTest
 
         $this->assertSame('Straat', $labels['Address']);
         $this->assertSame('Huisnr.', $labels['HouseNumber']);
-        $this->assertSame('Plaats', $labels['City']);
+        $this->assertSame('Woonplaats', $labels['City']);
         $this->assertSame('Postcode', $labels['PostalCode']);
     }
 
@@ -65,7 +65,7 @@ class LabelLanguageTest extends SapphireTest
 
         $this->assertSame('Straat', $labels['Address']);
         $this->assertSame('Huisnr.', $labels['HouseNumber']);
-        $this->assertSame('Plaats', $labels['City']);
+        $this->assertSame('Woonplaats', $labels['City']);
     }
 
     public function testTheCountryChoosesTheTerm(): void

@@ -22,8 +22,10 @@ class AddressFormat
      * @param array<int, string[]> $fieldGroups groups of managed fields to render on a single row (e.g. NL:
      *                                      [[Address, HouseNumber], [PostalCode, City]]); each other field stays on its
      *                                      own full-width row
-     * @param string[]        $narrowFields managed fields rendered narrow inside their row group (e.g. NL: HouseNumber,
-     *                                      PostalCode)
+     * @param string[]        $narrowFields managed fields rendered narrow inside their row group (e.g. DE: HouseNumber)
+     * @param string[]        $fieldOrder   the address form's field order (e.g. NL: postcode and house number first, the
+     *                                      country after the address); fields it doesn't list keep their place
+     * @param string[]        $hiddenDescriptions fields whose hint is hidden for this country (e.g. NL: City)
      */
     public function __construct(
         private readonly string $country,
@@ -36,6 +38,8 @@ class AddressFormat
         private readonly bool $houseNumber = false,
         private readonly array $fieldGroups = [],
         private readonly array $narrowFields = [],
+        private readonly array $fieldOrder = [],
+        private readonly array $hiddenDescriptions = [],
     ) {
     }
 
@@ -49,11 +53,12 @@ class AddressFormat
 
     /**
      * Whether the field's hint (core's form-field description) is hidden for this country: with a separate house-number
-     * field, the street hint ("street / thoroughfare number, name, and type or P.O. Box") no longer fits.
+     * field, the street hint ("street / thoroughfare number, name, and type or P.O. Box") no longer fits, and a country
+     * can list more (`hidden_descriptions`, e.g. NL: City, whose "or suburb, county, district" doesn't apply).
      */
     public function hidesDescription(string $field): bool
     {
-        return $field === 'Address' && $this->houseNumber;
+        return ($field === 'Address' && $this->houseNumber) || in_array($field, $this->hiddenDescriptions, true);
     }
 
     public function getCountry(): string
@@ -122,7 +127,18 @@ class AddressFormat
     }
 
     /**
-     * Managed fields rendered as a narrow field within their row group (e.g. NL: HouseNumber, PostalCode).
+     * The address form's field order (field names; `Country` also stands for a single-country shop's read-only country).
+     * Fields it doesn't list keep their place. Empty means the form's own order.
+     *
+     * @return string[]
+     */
+    public function fieldOrder(): array
+    {
+        return $this->fieldOrder;
+    }
+
+    /**
+     * Managed fields rendered as a narrow field within their row group (e.g. DE: HouseNumber).
      *
      * @return string[]
      */

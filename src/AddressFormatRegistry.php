@@ -40,6 +40,20 @@ class AddressFormatRegistry
     private static bool $layout_css = true;
 
     /**
+     * The country a new address starts on, so the form opens in the shop's own layout instead of an empty country:
+     * `locale` (default) takes the region of the current locale (nl_NL → NL), or give an ISO code (`NL`); '' leaves the
+     * country empty. Used only when that country is one the shop sells to and the address has no country yet.
+     */
+    private static string $default_country = 'locale';
+
+    /**
+     * How the client switcher finds a field's hint inside its holder. Silverstripe's own form templates render
+     * `.description`; Bootstrap form templates (e.g. biffbangpow/silverstripe-bootstrap-5-forms) render
+     * `.form-text-description`. Add your theme's hint class if it uses another one.
+     */
+    private static string $description_selector = '.description, .form-text-description';
+
+    /**
      * Where per-country rules come from: `config` (the YAML `formats` only, default) or `addressing` (the global
      * libaddressinput dataset via commerceguys/addressing, with YAML `formats` layered on top as overrides).
      */
@@ -72,14 +86,16 @@ class AddressFormatRegistry
             (bool) ($merged['house_number'] ?? false),
             array_values((array) ($merged['field_groups'] ?? [])),
             array_values((array) ($merged['narrow_fields'] ?? [])),
+            array_values((array) ($merged['field_order'] ?? [])),
+            array_values((array) ($merged['hidden_descriptions'] ?? [])),
         );
     }
 
     /**
      * Per-country rules for the client switcher, keyed by uppercase ISO code plus `default`. Each entry is
-     * `{labels, hidden, required, postcodePattern, groups, narrow}` — everything the JS needs to re-render the address
-     * form without a round-trip: relabel/hide/require fields, and lay out the configured row groups (narrow members
-     * flagged). Field labels are the address fields the form manages (Address/AddressLine2/City/State/PostalCode).
+     * `{labels, hidden, required, postcodePattern, order, groups, narrow, noDescription}` — everything the JS needs to
+     * re-render the address form without a round-trip: relabel/hide/require fields, put them in the country's order,
+     * and lay out the configured row groups (narrow members flagged). Field labels are the address fields the form manages (Address/AddressLine2/City/State/PostalCode).
      *
      * @return array<string, array<string, mixed>>
      */
@@ -108,11 +124,14 @@ class AddressFormatRegistry
                 'hidden' => $hidden,
                 'required' => array_values($format->getRequired()),
                 'postcodePattern' => $format->htmlPostcodePattern(),
+                // Field order for this country (the server renders the first country's order; this re-sorts on switch).
+                'order' => array_values($format->fieldOrder()),
                 // Row layout is applied client-side (the checkout component flattens server-built composites):
                 // which managed fields pair onto one row, and which of them render narrow.
                 'groups' => array_values($format->fieldGroups()),
                 'narrow' => array_values($format->narrowFields()),
-                // Fields whose hint is hidden for this country (the street hint where the house number is separate).
+                // Fields whose hint is hidden for this country (the street hint where the house number is separate, and
+                // any listed in `hidden_descriptions`).
                 'noDescription' => array_values(array_filter($fields, [$format, 'hidesDescription'])),
             ];
         }

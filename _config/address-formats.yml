@@ -15,6 +15,8 @@ SilverShop\AddressFormats\AddressFormatRegistry:
       hidden: []
       labels: {}
       postcode_regex: ''
+      # The country follows the address it belongs to (a new address starts on the shop's country, see default_country).
+      field_order: ['FirstName', 'Surname', 'Company', 'Address', 'HouseNumber', 'AddressLine2', 'City', 'State', 'PostalCode', 'Country', 'Phone']
       format:
         - '{Address}'
         - '{AddressLine2}'
@@ -25,10 +27,12 @@ SilverShop\AddressFormats\AddressFormatRegistry:
       required: ['Address', 'HouseNumber', 'PostalCode', 'City']
       hidden: ['State', 'AddressLine2']
       house_number: true
+      # Postcode + house number first (they find the street and city, e.g. with silvershop-suite/address-lookup).
+      field_order: ['FirstName', 'Surname', 'Company', 'PostalCode', 'HouseNumber', 'Address', 'City', 'AddressLine2', 'State', 'Country', 'Phone']
       field_groups:
-        - ['Address', 'HouseNumber']
-        - ['PostalCode', 'City']
-      narrow_fields: ['HouseNumber', 'PostalCode']
+        - ['PostalCode', 'HouseNumber']
+        - ['Address', 'City']
+      hidden_descriptions: ['City']
       labels:
         Address: 'Street'
         HouseNumber: 'HouseNumber'

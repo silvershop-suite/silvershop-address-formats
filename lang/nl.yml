@@ -10,7 +10,7 @@ nl:
     ZipCode: 'Zipcode'
     Eircode: 'Eircode'
     PinCode: 'PIN-code'
-    City: 'Plaats'
+    City: 'Woonplaats'
     TownCity: 'Plaats'
     PostTown: 'Postplaats'
     Suburb: 'Wijk'

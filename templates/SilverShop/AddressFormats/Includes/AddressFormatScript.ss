@@ -6,7 +6,7 @@
 :where(.addressformat-field-group) > :where(.addressformat-narrow) { flex: 0 1 8em; }
 :where(.addressformat-field-group) :where(input, select, textarea) { width: 100%; box-sizing: border-box; }
 <% end_if %></style>
-<script type="application/json" class="addressformat-rules" data-addressformat-country="$FixedCountry.ATT">$RulesJson.RAW</script>
+<script type="application/json" class="addressformat-rules" data-addressformat-country="$FixedCountry.ATT" data-addressformat-hint="$DescriptionSelector.ATT">$RulesJson.RAW</script>
 <script>
 (function () {
     if (window.__addressFormatInit) { return; }
@@ -49,11 +49,38 @@
         return (box && box.parentNode === container) ? box : null;
     }
 
-    // Pair configured fields onto shared flex rows (e.g. NL: street + narrow house number, then narrow postcode +
-    // city). The checkout component flattens any server-built composites, so the rows are built here from the rules
-    // JSON, keyed on the surviving data-addressformat-field attributes. Idempotent + reversible: the original child
-    // order is snapshotted once and restored before each (re)grouping, so switching country cleanly undoes it.
-    function applyLayout(container, groups, narrow) {
+    // Sort the container's children that rankOf() ranks (>= 0) into rank order, in the places those children had:
+    // anything unranked (another module's element, a script) stays exactly where it is.
+    function sortInPlace(container, rankOf) {
+        var items = [];
+        Array.prototype.forEach.call(container.children, function (el) {
+            var rank = rankOf(el);
+            if (rank >= 0) { items.push({ el: el, rank: rank }); }
+        });
+        if (items.length < 2) { return; }
+        var marks = items.map(function (item) {
+            var mark = document.createComment('');
+            container.insertBefore(mark, item.el);
+            return mark;
+        });
+        items.slice().sort(function (a, b) { return a.rank - b.rank; }).forEach(function (item, i) {
+            container.insertBefore(item.el, marks[i]);
+        });
+        marks.forEach(function (mark) { container.removeChild(mark); });
+    }
+
+    // The field name a holder goes by in the country's field order ('' when it has none).
+    function orderKey(el) {
+        var tagged = el.hasAttribute('data-addressformat-order') ? el : el.querySelector('[data-addressformat-order]');
+        return tagged ? tagged.getAttribute('data-addressformat-order') : '';
+    }
+
+    // Put the fields in the country's order (e.g. NL: postcode + house number first, the country after the address),
+    // then pair configured fields onto shared rows (e.g. NL: postcode + house number, street + city). The checkout
+    // component flattens any server-built composites, so the rows are built here from the rules JSON, keyed on the
+    // surviving data-addressformat-field attributes. Idempotent + reversible: the original order is snapshotted once
+    // and restored before each (re)ordering, so switching country cleanly undoes the previous one.
+    function applyLayout(container, order, groups, narrow) {
         if (!container) { return; }
         narrow = narrow || [];
 
@@ -61,15 +88,16 @@
             container.__afOrder = Array.prototype.slice.call(container.children);
         }
 
-        // Unwrap any existing row groups (move their children back out, drop the wrapper).
+        // Unwrap any existing row groups in place (children back out where the row was, drop the wrapper).
         container.querySelectorAll('.addressformat-field-group').forEach(function (row) {
-            while (row.firstChild) { container.appendChild(row.firstChild); }
-            if (row.parentNode) { row.parentNode.removeChild(row); }
+            while (row.firstChild) { row.parentNode.insertBefore(row.firstChild, row); }
+            row.parentNode.removeChild(row);
         });
-        // Restore the original child order, then clear narrow flags.
-        container.__afOrder.forEach(function (el) {
-            if (el && el.parentNode === container) { container.appendChild(el); }
-        });
+        // Restore the original order, then apply this country's order, then clear narrow flags.
+        sortInPlace(container, function (el) { return container.__afOrder.indexOf(el); });
+        if (order && order.length) {
+            sortInPlace(container, function (el) { var key = orderKey(el); return key ? order.indexOf(key) : -1; });
+        }
         container.querySelectorAll('.addressformat-narrow').forEach(function (el) {
             el.classList.remove('addressformat-narrow');
         });
@@ -97,11 +125,12 @@
         var countryField = countryIn(scope);
         // No Country input (a shop that sells to one country): use the country the server passed.
         var code = countryField ? String(countryField.value || '').toUpperCase() : (scope.__afCountry || '');
-        var rule = rules[code] || rules['default'] || { hidden: [], required: [], labels: {}, postcodePattern: '', groups: [], narrow: [] };
+        var rule = rules[code] || rules['default'] || { hidden: [], required: [], labels: {}, postcodePattern: '', order: [], groups: [], narrow: [] };
         var hidden = rule.hidden || [];
         var required = rule.required || [];
         var labels = rule.labels || {};
         var noDescription = rule.noDescription || [];
+        var hintSelector = scope.__afHint || '.description';
 
         scope.querySelectorAll('[data-addressformat-field]').forEach(function (input) {
             var name = input.getAttribute('data-addressformat-field');
@@ -121,14 +150,16 @@
             }
 
             // The field's hint: hidden for this country (street hint where the house number is separate), else shown.
-            // The server leaves it out when the first country hides it, so re-create it (framework markup) on demand.
+            // The server leaves it out when the first country hides it, so re-create it on demand, in the same markup
+            // as the form's other hints (a Bootstrap form's div.form-text-description), else the framework's.
             var hint = input.getAttribute('data-addressformat-description');
             if (hint !== null && box) {
-                var desc = box.querySelector('.description');
+                var desc = hintSelector ? box.querySelector(hintSelector) : null;
                 var showHint = noDescription.indexOf(name) === -1;
                 if (showHint && !desc) {
-                    desc = document.createElement('span');
-                    desc.className = 'description';
+                    var model = hintSelector ? scope.querySelector(hintSelector) : null;
+                    desc = document.createElement(model ? model.tagName.toLowerCase() : 'span');
+                    desc.className = model ? model.className.replace(/\baddressformat-hidden\b/g, '').trim() : 'description';
                     desc.textContent = hint;
                     box.appendChild(desc);
                 }
@@ -162,7 +193,7 @@
             }
         });
 
-        applyLayout(layoutContainer(scope), rule.groups, rule.narrow);
+        applyLayout(layoutContainer(scope), rule.order, rule.groups, rule.narrow);
 
         scope.dispatchEvent(new CustomEvent('addressformat:changed', { detail: { country: code }, bubbles: true }));
     }
@@ -179,6 +210,7 @@
             var rules;
             try { rules = JSON.parse(s.textContent); } catch (e) { return; }
             scope.__afCountry = String(s.getAttribute('data-addressformat-country') || '').toUpperCase();
+            scope.__afHint = s.getAttribute('data-addressformat-hint') || '';
 
             var countryField = countryIn(scope);
             if (countryField) {

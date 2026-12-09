@@ -44,7 +44,16 @@ class StreetHintAndLayoutTest extends SapphireTest
 
     public function testOtherHintsAreUntouched(): void
     {
-        $this->assertNotSame('', (string) $this->fields('NL')->dataFieldByName('City')->getDescription());
+        $this->assertNotSame('', (string) $this->fields('NL')->dataFieldByName('AddressLine2')->getDescription());
+        $this->assertNotSame('', (string) $this->fields('BE')->dataFieldByName('City')->getDescription());
+    }
+
+    public function testACountryCanHideMoreHints(): void
+    {
+        $city = $this->fields('NL')->dataFieldByName('City');
+
+        $this->assertSame('', (string) $city->getDescription(), 'NL lists City in hidden_descriptions');
+        $this->assertNotNull($city->getAttribute('data-addressformat-description'), 'kept for switching');
     }
 
     public function testTheGenericLabelIsKeptForSwitchingBack(): void
@@ -68,7 +77,7 @@ class StreetHintAndLayoutTest extends SapphireTest
     {
         $rules = AddressFormatRegistry::singleton()->rulesForJs();
 
-        $this->assertSame(['Address'], $rules['NL']['noDescription']);
+        $this->assertSame(['Address', 'City'], $rules['NL']['noDescription']);
         $this->assertSame([], $rules['default']['noDescription']);
     }
 

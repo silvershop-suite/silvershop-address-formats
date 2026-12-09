@@ -13,10 +13,13 @@ use SilverShop\Model\Order;
 use SilverShop\Page\CheckoutPageController;
 use SilverStripe\Control\Controller;
 use SilverStripe\Core\Extension;
+use SilverStripe\Forms\DropdownField;
 use SilverStripe\Forms\FieldList;
+use SilverStripe\Forms\FormField;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\Forms\TextField;
 use SilverStripe\Core\Validation\ValidationResult;
+use SilverStripe\i18n\i18n;
 use SilverStripe\Model\ArrayData;
 use SilverStripe\Model\List\ArrayList;
 use SilverStripe\SiteConfig\SiteConfig;
@@ -49,6 +52,15 @@ class CustomerAddressExtension extends Extension
      */
     public function updateFormFields(FieldList $fields): void
     {
+        // A new address starts on the shop's own country (default_country), so the form opens in that layout.
+        $countryField = $fields->dataFieldByName('Country');
+        $default = $this->defaultCountry();
+        if ($countryField instanceof DropdownField && $default !== null && (string) $countryField->getValue() === ''
+            && trim((string) $this->getOwner()->Country) === ''
+        ) {
+            $countryField->setValue($default);
+        }
+
         $format = AddressFormatRegistry::singleton()->formatFor($this->formCountry());
         $live = (bool) AddressFormatRegistry::config()->get('live_country_switching');
 
@@ -110,15 +122,76 @@ class CustomerAddressExtension extends Extension
             }
         }
 
-        // NB: the per-country field order + row grouping (e.g. NL: street+house, postcode+city, narrow members) are
-        // NOT built here. SilverShop's Checkout\Component\Address re-wraps/namespaces these fields for the checkout
-        // form, which discards any server-built CompositeField wrappers and re-ordering before render. So the row
-        // layout is driven entirely client-side by the switcher (from AddressFormatRegistry::rulesForJs()'s
-        // `groups`/`narrow`), keyed on the `data-addressformat-field` attributes set above — which survives both the
-        // component flattening and live country switching.
+        // The country's field order (e.g. NL: postcode + house number first, the country after the address), so the
+        // form reads right without script. With live switching every field is tagged, so the switcher can re-sort them
+        // when the customer picks a country with another order.
+        $this->orderFields($fields, $format->fieldOrder());
+        if ($live) {
+            foreach ($fields as $field) {
+                $key = $this->orderKey($field);
+                if ($key !== '') {
+                    $field->setAttribute('data-addressformat-order', $key);
+                }
+            }
+        }
+
+        // NB: the row grouping (e.g. NL: postcode + house number, street + city) is NOT built here: the checkout
+        // component's namespacing doesn't keep server-built CompositeField wrappers. So the rows are built client-side
+        // by the switcher (from AddressFormatRegistry::rulesForJs()'s `groups`/`narrow`), keyed on the
+        // `data-addressformat-field` attributes set above, which survive both the checkout component and switching.
         if ($live) {
             $fields->push($this->switcherField());
         }
+    }
+
+    /**
+     * Sort the listed fields into the given order. They take the places the listed fields had, so a field the order
+     * doesn't name (another module's, a literal) stays where it was. The same field instances are moved, not recreated.
+     *
+     * @param string[] $order field names
+     */
+    private function orderFields(FieldList $fields, array $order): void
+    {
+        if ($order === []) {
+            return;
+        }
+
+        $items = $fields->toArray();
+        $slots = [];
+        $listed = [];
+        foreach ($items as $i => $field) {
+            $rank = array_search($this->orderKey($field), $order, true);
+            if ($rank !== false) {
+                $slots[] = $i;
+                $listed[] = ['rank' => $rank, 'field' => $field];
+            }
+        }
+        if (count($listed) < 2) {
+            return;
+        }
+
+        usort($listed, static fn (array $a, array $b): int => $a['rank'] <=> $b['rank']);
+        foreach ($slots as $k => $i) {
+            $items[$i] = $listed[$k]['field'];
+        }
+
+        foreach ($fields->toArray() as $field) {
+            $fields->remove($field);
+        }
+        foreach ($items as $field) {
+            $fields->push($field);
+        }
+    }
+
+    /**
+     * The name a field goes by in `field_order` ('' for an unnamed field). A single-country shop's read-only country
+     * field (`Country_readonly`) counts as `Country`.
+     */
+    private function orderKey(FormField $field): string
+    {
+        $name = (string) $field->getName();
+
+        return $name === 'Country_readonly' ? 'Country' : $name;
     }
 
     /**
@@ -339,7 +412,35 @@ class CustomerAddressExtension extends Extension
      */
     private function formCountry(): string
     {
-        return $this->singleCountry() ?? trim((string) $this->getOwner()->Country);
+        $country = trim((string) $this->getOwner()->Country);
+
+        return $this->singleCountry() ?? ($country !== '' ? $country : (string) $this->defaultCountry());
+    }
+
+    /**
+     * The country a new address starts on (`default_country`): the current locale's region or a configured code, and
+     * only when the shop sells to it. Null when not configured, or when the locale has no region the shop sells to.
+     */
+    private function defaultCountry(): ?string
+    {
+        $setting = trim((string) AddressFormatRegistry::config()->get('default_country'));
+        if ($setting === '') {
+            return null;
+        }
+
+        $code = $setting;
+        if (strtolower($setting) === 'locale') {
+            $parts = explode('_', str_replace('-', '_', (string) i18n::get_locale()));
+            $code = $parts[1] ?? '';
+        }
+        $code = strtoupper(trim($code));
+        if ($code === '') {
+            return null;
+        }
+
+        $countries = SiteConfig::current_site_config()->getCountriesList();
+
+        return array_key_exists($code, $countries) ? $code : null;
     }
 
     private function singleCountry(): ?string
@@ -360,10 +461,11 @@ class CustomerAddressExtension extends Extension
             JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
         );
 
-        // Used by the script only when the form has no Country input (a single-country shop).
+        // FixedCountry is used by the script only when the form has no Country input (a single-country shop).
         $html = (string) ArrayData::create([
             'RulesJson' => $json,
             'FixedCountry' => $this->formCountry(),
+            'DescriptionSelector' => (string) AddressFormatRegistry::config()->get('description_selector'),
             'LayoutCss' => (bool) AddressFormatRegistry::config()->get('layout_css'),
         ])->renderWith('SilverShop/AddressFormats/Includes/AddressFormatScript');
 

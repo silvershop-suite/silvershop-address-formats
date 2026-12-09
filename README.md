@@ -28,6 +28,11 @@ safe `default` that keeps existing behaviour where no country rule applies.
   (`_config/modules.yml`) so this template wins over core's; a project or theme can still override it.
 - **Live country switching** (default on) — the front-end form re-labels, shows/hides and re-requires fields *as the
   customer changes Country*, with a no-JS baseline. Overridable template + JS (see below).
+- **Field order per country** — e.g. NL starts with postcode + house number (which find the street and town with
+  [address-lookup](https://github.com/silvershop-suite/silvershop-address-lookup)); every country puts the Country
+  field after the address. See [Field order](#field-order).
+- **The shop's own country first** — a new address starts on the country of the shop's locale (`nl_NL` → Nederland),
+  so the form opens in that country's layout. See [Default country](#default-country).
 - **Postcode validation + normalisation** — the per-country `postcode_regex` is enforced on the model *and* exposed as
   an HTML5 `pattern`, and postcodes are normalised on save (e.g. NL `1234ab` → `1234 AB`, GB/CA upper-cased).
 - **House-number split** (opt-in per country, e.g. NL/DE) — a separate `HouseNumber` field on the customer address,
@@ -51,7 +56,11 @@ an `addressformat:changed` event. Everything is overridable:
   inputs filling their column) ships with zero specificity, so any theme rule wins. Turn it off with
   `layout_css: false` to style the rows entirely yourself.
 - **Hints:** core's street hint ("street / thoroughfare number, name, and type or P.O. Box") is hidden for countries
-  with a separate house-number field, and comes back when the customer picks a country without one.
+  with a separate house-number field, and comes back when the customer picks a country without one. A country can hide
+  more with `hidden_descriptions` (NL hides the City hint). The switcher finds a hint with `description_selector`
+  (default `.description, .form-text-description`: Silverstripe's own form templates and Bootstrap form templates such
+  as biffbangpow/silverstripe-bootstrap-5-forms); add your theme's hint class if it uses another one. A hint it has to
+  bring back gets the same markup as the form's other hints.
 - Labels are swapped without touching child elements (a theme's required marker inside the label stays), and a field
   gets its generic label back when the new country doesn't relabel it.
 - Turn it off (revert to server-side field removal, no client switching):
@@ -117,6 +126,38 @@ SilverShop\AddressFormats\AddressFormatRegistry:
 Required/hidden fields, field labels, postcode pattern and line order then come from the dataset for any country,
 with your `formats` YAML layered on top as per-country overrides (so NL/DE keep their house-number split, custom
 labels, etc.). Without the library, or with `rule_provider: config` (the default), only the bundled YAML is used.
+
+## Field order
+
+`field_order` lists the address form's fields in order. The `default` puts the Country after the address (name,
+company, street, house number, address line 2, city, state, postcode, country, phone); NL starts with postcode and
+house number, then street and town:
+
+```yaml
+SilverShop\AddressFormats\AddressFormatRegistry:
+  formats:
+    NL:
+      field_order: ['FirstName', 'Surname', 'Company', 'PostalCode', 'HouseNumber', 'Address', 'City', 'AddressLine2', 'State', 'Country', 'Phone']
+      field_groups:                     # fields that share a row
+        - ['PostalCode', 'HouseNumber']
+        - ['Address', 'City']
+```
+
+Fields the list doesn't name (another module's) keep their place. The server renders the order, so it holds without
+script; the switcher re-sorts the fields when the customer picks a country with another order. An empty list keeps
+the form's own order. `Country` also stands for a single-country shop's read-only country.
+
+## Default country
+
+A new address starts on the shop's own country, so the form opens in that country's layout instead of an empty
+Country field. `default_country: locale` (default) takes the region of the current locale (`nl_NL` → NL, `de_AT` →
+AT); give an ISO code to choose one, or '' to start empty. It applies only when the shop sells to that country and
+the address has no country yet; a saved address keeps its own.
+
+```yaml
+SilverShop\AddressFormats\AddressFormatRegistry:
+  default_country: 'BE'
+```
 
 ## House-number split
 
