@@ -8,6 +8,7 @@ use SilverShop\AddressFormats\AddressFormat;
 use SilverShop\AddressFormats\AddressFormatRegistry;
 use SilverShop\AddressFormats\AddressFormatter;
 use SilverShop\AddressFormats\AddressLabels;
+use SilverShop\AddressFormats\StreetLine;
 use SilverShop\Cart\ShoppingCart;
 use SilverShop\Model\Order;
 use SilverShop\Page\CheckoutPageController;
@@ -300,10 +301,13 @@ class CustomerAddressExtension extends Extension
     }
 
     /**
-     * Normalise the postcode to the country's canonical form on save (e.g. NL "1234ab" → "1234 AB").
+     * On save: only the number in the house-number field, and the postcode in the country's canonical form
+     * (e.g. NL "1234ab" → "1234 AB").
      */
     public function onBeforeWrite(): void
     {
+        $this->tidyHouseNumber();
+
         $owner = $this->getOwner();
         $postcode = (string) $owner->PostalCode;
         if (trim($postcode) === '') {
@@ -313,6 +317,25 @@ class CustomerAddressExtension extends Extension
         $normalised = $this->formatFor()->normalisePostcode($postcode);
         if ($normalised !== $postcode) {
             $owner->PostalCode = $normalised;
+        }
+    }
+
+    /**
+     * A browser that doesn't know a separate house number (Safari) fills in the whole first address line there
+     * ("Dorpsstraat 12a"), and the address would then say "Dorpsstraat Dorpsstraat 12a". The script on the form corrects
+     * it at once; this is for a form sent without script.
+     */
+    private function tidyHouseNumber(): void
+    {
+        $owner = $this->getOwner();
+        $line = (string) $owner->HouseNumber;
+        if (trim($line) === '' || !$this->formatFor()->hasHouseNumber()) {
+            return;
+        }
+
+        $parts = StreetLine::split($line, (string) $owner->Address);
+        if ($parts !== null) {
+            [$owner->Address, $owner->HouseNumber] = $parts;
         }
     }
 

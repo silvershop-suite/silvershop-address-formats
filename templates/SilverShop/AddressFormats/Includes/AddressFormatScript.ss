@@ -8,6 +8,7 @@
 <% end_if %></style>
 <script type="application/json" class="addressformat-rules" data-addressformat-country="$FixedCountry.ATT" data-addressformat-hint="$DescriptionSelector.ATT">$RulesJson.RAW</script>
 <script>
+// No backslashes in this script: the template engine removes them (a regular expression then says something else).
 (function () {
     if (window.__addressFormatInit) { return; }
     window.__addressFormatInit = true;
@@ -16,7 +17,7 @@
 
     // Add or remove one id in the input's aria-describedby (screen readers read the referenced hint with the field).
     function setDescribedBy(input, id, on) {
-        var ids = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (t) { return t && t !== id; });
+        var ids = (input.getAttribute('aria-describedby') || '').split(/[ ]+/).filter(function (t) { return t && t !== id; });
         if (on) { ids.push(id); }
         if (ids.length) { input.setAttribute('aria-describedby', ids.join(' ')); } else { input.removeAttribute('aria-describedby'); }
     }
@@ -159,7 +160,7 @@
                 if (showHint && !desc) {
                     var model = hintSelector ? scope.querySelector(hintSelector) : null;
                     desc = document.createElement(model ? model.tagName.toLowerCase() : 'span');
-                    desc.className = model ? model.className.replace(/\baddressformat-hidden\b/g, '').trim() : 'description';
+                    desc.className = model ? model.className.split(' ').filter(function (c) { return c !== 'addressformat-hidden'; }).join(' ') : 'description';
                     desc.textContent = hint;
                     box.appendChild(desc);
                 }
@@ -198,6 +199,36 @@
         scope.dispatchEvent(new CustomEvent('addressformat:changed', { detail: { country: code }, bubbles: true }));
     }
 
+    // "Dorpsstraat 12a" as { street, number }, or null when it isn't certain: only right after the street already given,
+    // or with no street yet, one word that starts with a digit after a street of at least four characters (so "t/o 12"
+    // and "bij 12" stay). The same as StreetLine::split() in PHP.
+    function splitStreetLine(line, street) {
+        line = line.trim();
+        street = street.trim();
+        if (street && line.toLowerCase().indexOf(street.toLowerCase()) === 0) {
+            var rest = /^[ ,]+([0-9].*)$/.exec(line.slice(street.length));
+            if (rest) { return { street: street, number: rest[1] }; }
+        }
+        if (street && street !== line) { return null; }
+        var parts = /^([^0-9 ][^ ]*(?: +[^0-9 ][^ ]*)*) +([0-9][^ ]*(?: +[^0-9 ][^ ]{0,4})?)$/.exec(line);
+        var name = parts ? parts[1].replace(/,$/, '') : '';
+        return name.length > 3 ? { street: name, number: parts[2] } : null;
+    }
+
+    // A browser that doesn't know a separate house number (Safari) fills in the whole first address line there: keep the
+    // number, and put the street in its own field when that is still empty.
+    function tidyHouseNumber(scope) {
+        var number = scope.querySelector('[data-addressformat-field="HouseNumber"]');
+        var street = scope.querySelector('[data-addressformat-field="Address"]');
+        if (!number || !street || number.classList.contains('addressformat-hidden')) { return; }
+        var parts = splitStreetLine(number.value, street.value);
+        if (!parts) { return; }
+        var fields = [[street, parts.street], [number, parts.number]].filter(function (pair) { return pair[0].value !== pair[1]; });
+        fields.forEach(function (pair) { pair[0].value = pair[1]; });
+        // Only "change": "input" would say the customer typed it, and an address lookup then no longer corrects it.
+        fields.forEach(function (pair) { pair[0].dispatchEvent(new Event('change', { bubbles: true })); });
+    }
+
     function wire() {
         document.querySelectorAll('script.addressformat-rules').forEach(function (s) {
             // Scope to the address block: the checkout wraps each address in .silvershop-address-fields
@@ -216,6 +247,11 @@
             if (countryField) {
                 countryField.addEventListener('change', function () { apply(scope, rules); });
             }
+            // Also when the street comes in later (an address lookup): then it's certain where the street ends.
+            ['HouseNumber', 'Address'].forEach(function (name) {
+                var input = scope.querySelector('[data-addressformat-field="' + name + '"]');
+                if (input) { input.addEventListener('change', function () { tidyHouseNumber(scope); }); }
+            });
             // Re-apply when an outer layer changes this block's visibility (e.g. the storefront
             // "billing same as delivery" toggle collapses/expands .checkout-section--billing). The
             // switcher only re-runs on country change otherwise, so without this the asterisk +

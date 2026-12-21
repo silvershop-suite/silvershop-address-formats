@@ -56,6 +56,17 @@ class StreetHintAndLayoutTest extends SapphireTest
         $this->assertNotNull($city->getAttribute('data-addressformat-description'), 'kept for switching');
     }
 
+    public function testTheScriptHasNoBackslashes(): void
+    {
+        $file = dirname(__DIR__, 2) . '/templates/SilverShop/AddressFormats/Includes/AddressFormatScript.ss';
+
+        $this->assertStringNotContainsString(
+            '\\',
+            (string) file_get_contents($file),
+            'the template engine removes them: /\s+/ then splits the hint ids at every "s"'
+        );
+    }
+
     public function testTheGenericLabelIsKeptForSwitchingBack(): void
     {
         $street = $this->fields('NL')->dataFieldByName('Address');

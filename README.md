@@ -177,6 +177,10 @@ SilverShop\AddressFormats\AddressFormatRegistry:
       format: ['{Address} {HouseNumber}', '{PostalCode} {City}', '{Country}']
 ```
 
+Some browsers (Safari) don't know a separate house number and fill in the whole line there, "Dorpsstraat 12a". The form
+then keeps "12a" and puts the street in its own field if that is still empty; without JavaScript this happens on save. It
+only does so when it's certain where the street ends: "12 bis" and "t/o 12" stay as typed.
+
 ## Postcode rules
 
 Each country may set a `postcode_regex` (enforced on the model + surfaced as an HTML5 `pattern`) and an optional
